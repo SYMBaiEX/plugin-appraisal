@@ -1,15 +1,50 @@
 /**
  * @fileoverview InspectSituation Action - Debugging tool for motivation flow
  *
- * This action provides a snapshot of the agent's current situational awareness:
- * - All registered appraisals with confidence and age
- * - Homeostasis state (if available)
- * - Motivation interpretation (if available)
+ * =============================================================================
+ * WHY THIS ACTION EXISTS
+ * =============================================================================
  *
- * Useful for:
- * - Debugging why an agent is prioritizing certain behaviors
- * - Verifying evaluators are publishing correctly
- * - Understanding the agent's "view of the world"
+ * When debugging agent behavior, you need visibility into the decision-making
+ * pipeline. This action provides a complete snapshot of the agent's situational
+ * awareness across all three layers:
+ *
+ * 1. APPRAISALS (external situation)
+ *    What domain evaluators are reporting about the world
+ *
+ * 2. HOMEOSTASIS (internal state)
+ *    How the agent feels internally (drives, resources, physiology)
+ *
+ * 3. MOTIVATION (interpretation)
+ *    What the agent has decided to prioritize based on 1 + 2
+ *
+ * =============================================================================
+ * USE CASES
+ * =============================================================================
+ *
+ * - **Debugging**: "Why is the agent behaving this way?"
+ * - **Verification**: "Are evaluators publishing correctly?"
+ * - **Understanding**: "What does the agent know about its situation?"
+ * - **Testing**: "Did my evaluator changes take effect?"
+ *
+ * =============================================================================
+ * DESIGN DECISIONS
+ * =============================================================================
+ *
+ * WHY AN ACTION (not just a provider)?
+ * - Actions can be triggered on-demand by users or developers
+ * - Providers run automatically during composeState (overhead)
+ * - This is debugging info, not always-needed context
+ *
+ * WHY INCLUDE ALL THREE LAYERS?
+ * - Complete picture: external + internal → priorities
+ * - Debugging requires seeing the full flow
+ * - Missing any layer makes diagnosis harder
+ *
+ * WHY FORMATTED TEXT OUTPUT?
+ * - Human-readable for developers and users
+ * - Markdown formatting for rich display
+ * - JSON blocks for structured data inspection
  */
 
 import type {
@@ -26,6 +61,20 @@ import { APPRAISAL_SERVICE_TYPE } from '../constants.ts';
 
 /**
  * Format an appraisal for display.
+ *
+ * WHY THIS FORMAT?
+ * - **Bold domain name**: Easy to scan when looking for specific domains
+ * - **Separate lines**: Each field gets its own line for clarity
+ * - **Indented fields**: Visual hierarchy shows structure
+ * - **JSON payload**: Preserves structure, shows actual data
+ * - **Indented JSON**: Aligns with field indentation for consistency
+ *
+ * WHY NOT TABLE FORMAT?
+ * Tables are compact but harder to read when payloads vary in size.
+ * This format handles any payload shape gracefully.
+ *
+ * @param appraisal - The appraisal to format
+ * @returns Formatted string with domain name, metadata, and payload
  */
 function formatAppraisal(appraisal: Appraisal): string {
   const ageMs = Date.now() - appraisal.ts;
@@ -44,6 +93,19 @@ function formatAppraisal(appraisal: Appraisal): string {
 
 /**
  * Format milliseconds as human-readable age.
+ *
+ * WHY HUMAN-READABLE?
+ * "30s ago" is instantly understood. "30000ms ago" requires mental math.
+ * This is debugging output for humans, not machines.
+ *
+ * WHY THESE TIME BUCKETS?
+ * - "just now" (<1s): Emphasizes freshness, no precision needed
+ * - "Xs ago" (<1m): Second precision for recent updates
+ * - "Xm ago" (<1h): Minute precision for medium-age data
+ * - "Xh ago" (≥1h): Hour precision for old data (exact minutes don't matter)
+ *
+ * @param ms - Age in milliseconds
+ * @returns Human-readable string like "30s ago" or "2m ago"
  */
 function formatAge(ms: number): string {
   if (ms < 1000) return 'just now';
@@ -63,6 +125,20 @@ export const inspectSituationAction: Action = {
   description:
     'Show current situational awareness - all appraisals, homeostasis, and motivation state',
 
+  /**
+   * Alternative action names for LLM matching.
+   *
+   * WHY THESE SIMILES?
+   * Different users/developers will phrase the request differently:
+   * - SHOW_APPRAISALS: Direct request for appraisal data
+   * - DEBUG_SITUATION: Developer debugging terminology
+   * - SITUATION_STATUS: Status check phrasing
+   * - WHATS_MY_SITUATION: Natural language query
+   * - MOTIVATION_DEBUG: When debugging motivation specifically
+   * - APPRAISAL_DEBUG: When debugging appraisals specifically
+   *
+   * The LLM uses these to match user intent to this action.
+   */
   similes: [
     'SHOW_APPRAISALS',
     'DEBUG_SITUATION',
@@ -116,6 +192,17 @@ export const inspectSituationAction: Action = {
 
   /**
    * Validate: Always available for debugging.
+   *
+   * WHY ALWAYS TRUE?
+   * This is a debugging/inspection action that should always be available.
+   * There are no preconditions - any user or developer can inspect the
+   * agent's situational awareness at any time.
+   *
+   * WHY NO PERMISSION CHECK?
+   * Situational awareness is not sensitive data. It's the agent's view
+   * of its own state, which should be transparent for debugging.
+   *
+   * @returns Always true - action is always available
    */
   validate: async (_runtime: IAgentRuntime, _message: Memory): Promise<boolean> => {
     return true;
@@ -136,11 +223,20 @@ export const inspectSituationAction: Action = {
     // =========================================================================
     // APPRAISALS SECTION
     // =========================================================================
+    // WHY FIRST?
+    // Appraisals are the external situation - the foundation of the agent's
+    // awareness. We show them first because they're the input to motivation.
 
     const appraisalService = runtime.getService(
       APPRAISAL_SERVICE_TYPE
     ) as AppraisalService | null;
 
+    // WHY CHECK FOR NULL?
+    // The service might not be available if:
+    // - plugin-appraisal wasn't loaded
+    // - Service failed to start
+    // - Runtime hasn't fully initialized
+    // We handle gracefully rather than crashing.
     if (appraisalService) {
       const appraisals = appraisalService.getAll();
       const ids = appraisalService.getIds();
@@ -195,7 +291,13 @@ export const inspectSituationAction: Action = {
     // =========================================================================
     // MOTIVATION SECTION (if available)
     // =========================================================================
+    // WHY THIRD?
+    // Motivation is the interpretation of appraisals + homeostasis.
+    // Showing it last demonstrates the flow: external + internal → priorities.
 
+    // WHY `as any`?
+    // Same rationale as homeostasis - avoid circular dependency with
+    // plugin-motivation. We check method existence before calling.
     const motivationService = runtime.getService('motivation') as any;
 
     sections.push('## 🎯 Motivation (Interpretation)\n');
@@ -222,6 +324,10 @@ export const inspectSituationAction: Action = {
     // =========================================================================
     // SUMMARY SECTION
     // =========================================================================
+    // WHY SUMMARY?
+    // After detailed sections, provide a quick overview for scanning.
+    // Highlights key metrics and critical issues without requiring
+    // reading through all the detailed data.
 
     sections.push('## 📋 Summary\n');
 
