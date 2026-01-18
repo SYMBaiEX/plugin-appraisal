@@ -59,6 +59,7 @@ import type { IAgentRuntime, Route } from '@elizaos/core';
 import type { AppraisalService } from '../services/appraisal-service.ts';
 import type { Appraisal } from '../types.ts';
 import { APPRAISAL_SERVICE_TYPE } from '../constants.ts';
+import { APPRAISAL_STALENESS_THRESHOLD } from '../workers/appraisal-refresh.ts';
 
 /**
  * Format appraisal for JSON response.
@@ -204,12 +205,12 @@ const getAppraisalHealthRoute: Route = {
       const age = now - appraisal.ts;
       totalAge += age;
 
-      // Consider stale if > 10 minutes
-      // WHY 10 MINUTES?
-      // This is a reasonable threshold for "recent" data. Most evaluators
-      // should update more frequently. Longer than this suggests the
-      // evaluator isn't running or data is stagnant.
-      if (age > 600000) {
+      // Consider stale if older than threshold
+      // WHY USE APPRAISAL_STALENESS_THRESHOLD?
+      // Ensures consistency with the refresh worker. Both the health endpoint
+      // and the refresh worker should agree on what "stale" means. Using the
+      // same constant prevents confusion when debugging staleness issues.
+      if (age > APPRAISAL_STALENESS_THRESHOLD) {
         staleCount++;
       }
 

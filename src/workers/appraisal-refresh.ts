@@ -151,12 +151,21 @@ export const appraisalRefreshWorker: TaskWorker = {
       // might need faster refresh than a long-term strategy agent.
       const settings = runtime.character?.settings as Record<string, unknown> | undefined;
       
-      // WHY Number() CONVERSION?
+      // WHY Number() WITH NaN CHECK?
       // Settings are stored as strings (from .env) or may be numbers (from JSON).
       // Number() safely converts both, returning NaN for invalid values.
-      // The || operator then falls back to the default constant.
-      const stalenessThreshold = Number(settings?.APPRAISAL_STALENESS_THRESHOLD) || APPRAISAL_STALENESS_THRESHOLD;
-      const decayRate = Number(settings?.APPRAISAL_CONFIDENCE_DECAY_RATE) || APPRAISAL_CONFIDENCE_DECAY_RATE;
+      // We use Number.isNaN() to check for invalid values, NOT the || operator,
+      // because || would treat explicit 0 as falsy and incorrectly use the default.
+      // This allows setting staleness threshold or decay rate to 0 if needed.
+      const stalenessThresholdValue = Number(settings?.APPRAISAL_STALENESS_THRESHOLD);
+      const stalenessThreshold = Number.isNaN(stalenessThresholdValue) 
+        ? APPRAISAL_STALENESS_THRESHOLD 
+        : stalenessThresholdValue;
+      
+      const decayRateValue = Number(settings?.APPRAISAL_CONFIDENCE_DECAY_RATE);
+      const decayRate = Number.isNaN(decayRateValue)
+        ? APPRAISAL_CONFIDENCE_DECAY_RATE
+        : decayRateValue;
 
       const now = Date.now();
       const appraisalsMap = appraisalService.getAll();
