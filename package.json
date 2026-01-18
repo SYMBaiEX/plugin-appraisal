@@ -1,0 +1,50 @@
+{
+  "name": "@elizaos/plugin-appraisal",
+  "version": "0.1.0",
+  "description": "Situational appraisal registry for elizaOS agents - holds domain evaluator outputs",
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "packageType": "plugin",
+  "platform": "node",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@elizaos/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "tsup": "^8.4.0",
+    "typescript": "^5.6.3"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "package.json"
+  ],
+  "keywords": [
+    "eliza",
+    "elizaos",
+    "plugin",
+    "appraisal",
+    "signals",
+    "situation",
+    "evaluation"
+  ],
+  "author": "elizaOS",
+  "license": "MIT"
+}
+
