@@ -145,22 +145,61 @@ No accumulation, no merging. The most recent assessment wins.
 
 ### No Time-Based Expiry
 
-Appraisals don't expire on a timer. If expiry is needed:
+Appraisals don't expire on a timer. Instead, the plugin uses **confidence decay** to signal increasing uncertainty over time.
+
+## Appraisal Refresh and Confidence Decay
+
+The plugin includes an automatic refresh system that maintains appraisal quality:
+
+### How It Works
+
+1. A background task runs every 5 minutes (configurable)
+2. Checks all appraisals for staleness (>15 minutes old by default)
+3. Applies confidence decay to stale appraisals (10% per check)
+4. Emits events when appraisals need refresh
+
+### Configuration
 
 ```typescript
-// Schedule a task to invalidate after 5 minutes
-runtime.scheduleTask({
-  name: 'invalidate-money-appraisal',
-  runAt: Date.now() + 300000,
-  handler: () => appraisalService.publish({
-    id: 'money',
-    ts: Date.now(),
-    confidence: 0, // Mark as invalid
-    source: 'plugin-money',
-    payload: { status: 'unknown' }
-  })
+// In character settings or .env
+settings: {
+  // How often to check for stale appraisals (ms)
+  APPRAISAL_REFRESH_INTERVAL: 300000, // 5 minutes (default)
+
+  // Age before appraisal is considered stale (ms)
+  APPRAISAL_STALENESS_THRESHOLD: 900000, // 15 minutes (default)
+
+  // Confidence reduction per check (0-1)
+  APPRAISAL_CONFIDENCE_DECAY_RATE: 0.1, // 10% (default)
+}
+```
+
+### Events
+
+Domain evaluators can listen for refresh requests:
+
+```typescript
+// In your evaluator plugin
+runtime.registerEvent('appraisal:refresh_needed', async (payload) => {
+  if (payload.appraisalId === 'money') {
+    // Re-evaluate money situation
+    await evaluateMoneyPosition(runtime);
+  }
+});
+
+runtime.registerEvent('appraisal:confidence_decayed', (payload) => {
+  console.log(`${payload.appraisalId} confidence: ${payload.previousConfidence} → ${payload.newConfidence}`);
 });
 ```
+
+### Why Confidence Decay?
+
+Rather than hard expiry (appraisals disappear), confidence decay provides:
+
+- **Graceful degradation**: Old data is still available but marked as uncertain
+- **Evaluator autonomy**: Evaluators decide when to re-assess based on confidence
+- **Transparency**: The agent knows its data is stale (low confidence)
+- **Flexibility**: Different domains can have different refresh needs
 
 ### Plumbing, Not Intelligence
 
@@ -171,6 +210,40 @@ This plugin is a registry. It does NOT:
 - Call LLMs
 
 Evaluators own meaning; motivation owns arbitration.
+
+## Evaluator Configuration
+
+Characters can selectively enable/disable evaluators:
+
+```typescript
+// In character settings
+settings: {
+  // Option 1: Whitelist - only enable specific evaluators
+  APPRAISAL_ENABLED_EVALUATORS: 'money,relationships',
+
+  // Option 2: Blacklist - disable specific evaluators
+  APPRAISAL_DISABLED_EVALUATORS: 'power,notoriety',
+
+  // Option 3: Disable all appraisal evaluators
+  APPRAISAL_EVALUATORS_ENABLED: 'false',
+}
+```
+
+### Using Configuration in Evaluators
+
+```typescript
+import { isEvaluatorEnabled } from '@elizaos/plugin-appraisal';
+
+// In your evaluator
+async function evaluateMoneyPosition(runtime: IAgentRuntime) {
+  // Check if this evaluator is enabled for this character
+  if (!isEvaluatorEnabled(runtime, 'money')) {
+    return; // Skip evaluation
+  }
+
+  // Proceed with evaluation...
+}
+```
 
 ## Writing an Evaluator Plugin
 

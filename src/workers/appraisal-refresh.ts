@@ -1,32 +1,63 @@
 /**
  * Appraisal Refresh Worker
  *
- * ## Purpose
+ * =============================================================================
+ * WHY THIS WORKER EXISTS
+ * =============================================================================
  *
- * Periodically refreshes stale appraisals by triggering re-evaluation.
- * This implements "confidence decay" - appraisals that haven't been
- * updated become less confident over time.
+ * Appraisals represent the agent's understanding of external situations.
+ * Over time, this understanding becomes less reliable:
  *
- * ## How It Works
+ * - Money situation changes (transactions, market movements)
+ * - Power dynamics shift (relationships, influence)
+ * - Reputation evolves (new interactions, events)
+ *
+ * Rather than hard expiry (appraisals disappear), we use CONFIDENCE DECAY:
+ * old appraisals remain but their confidence gradually decreases, signaling
+ * increasing uncertainty.
+ *
+ * =============================================================================
+ * HOW IT WORKS
+ * =============================================================================
  *
  * 1. Plugin registers this task worker on init
  * 2. Plugin creates a single APPRAISAL_REFRESH task (if not exists)
  * 3. TaskService polls this task every N seconds (configurable)
  * 4. Worker checks all appraisals for staleness
- * 5. For stale appraisals, emits 'appraisal:refresh_needed' event
- * 6. Domain evaluators can listen and re-run their evaluation
+ * 5. Stale appraisals have confidence reduced by decay rate
+ * 6. Very low confidence triggers 'appraisal:refresh_needed' event
+ * 7. Domain evaluators listen and re-run their evaluation
  *
- * ## Why Event-Driven Refresh
+ * =============================================================================
+ * WHY EVENT-DRIVEN REFRESH?
+ * =============================================================================
  *
- * We don't re-compute appraisals ourselves - we emit events that
- * domain evaluators can respond to. This keeps plugin-appraisal
- * as a neutral registry without domain logic.
+ * We don't re-compute appraisals ourselves - we emit events that domain
+ * evaluators respond to. This maintains clean separation:
  *
- * ## Configuration
+ * - plugin-appraisal: Registry and lifecycle management
+ * - Domain evaluators: Domain-specific logic and computation
+ *
+ * If we computed appraisals here, we'd need to know about every domain's
+ * logic, creating tight coupling.
+ *
+ * =============================================================================
+ * CONFIGURATION
+ * =============================================================================
+ *
+ * Settings (in character.settings or .env):
  *
  * - APPRAISAL_REFRESH_INTERVAL: How often to check (default: 5 min)
+ *   WHY 5 MINUTES? Balances freshness with overhead. Too frequent wastes
+ *   resources, too infrequent allows stale data.
+ *
  * - APPRAISAL_STALENESS_THRESHOLD: Age before considered stale (default: 15 min)
- * - APPRAISAL_CONFIDENCE_DECAY_RATE: Per-check decay (default: 0.1)
+ *   WHY 15 MINUTES? Most evaluators should update within this window.
+ *   Longer suggests the evaluator isn't running or data is stagnant.
+ *
+ * - APPRAISAL_CONFIDENCE_DECAY_RATE: Per-check decay (default: 0.1 = 10%)
+ *   WHY 10%? Gradual decay over 5-10 checks before confidence drops below
+ *   useful thresholds. Not too aggressive, not too slow.
  *
  * @module appraisal-refresh
  */
@@ -115,9 +146,26 @@ export const appraisalRefreshWorker: TaskWorker = {
 
     try {
       // Get configuration from settings
+      // WHY FROM SETTINGS?
+      // Allows per-character customization. A high-frequency trading agent
+      // might need faster refresh than a long-term strategy agent.
       const settings = runtime.character?.settings as Record<string, unknown> | undefined;
-      const stalenessThreshold = Number(settings?.APPRAISAL_STALENESS_THRESHOLD) || APPRAISAL_STALENESS_THRESHOLD;
-      const decayRate = Number(settings?.APPRAISAL_CONFIDENCE_DECAY_RATE) || APPRAISAL_CONFIDENCE_DECAY_RATE;
+      
+      // WHY Number() WITH NaN CHECK?
+      // Settings are stored as strings (from .env) or may be numbers (from JSON).
+      // Number() safely converts both, returning NaN for invalid values.
+      // We use Number.isNaN() to check for invalid values, NOT the || operator,
+      // because || would treat explicit 0 as falsy and incorrectly use the default.
+      // This allows setting staleness threshold or decay rate to 0 if needed.
+      const stalenessThresholdValue = Number(settings?.APPRAISAL_STALENESS_THRESHOLD);
+      const stalenessThreshold = Number.isNaN(stalenessThresholdValue) 
+        ? APPRAISAL_STALENESS_THRESHOLD 
+        : stalenessThresholdValue;
+      
+      const decayRateValue = Number(settings?.APPRAISAL_CONFIDENCE_DECAY_RATE);
+      const decayRate = Number.isNaN(decayRateValue)
+        ? APPRAISAL_CONFIDENCE_DECAY_RATE
+        : decayRateValue;
 
       const now = Date.now();
       const appraisalsMap = appraisalService.getAll();
@@ -129,19 +177,29 @@ export const appraisalRefreshWorker: TaskWorker = {
         const age = now - appraisal.ts;
 
         // Check if stale
+        // WHY CHECK AGE?
+        // Only decay confidence for appraisals that haven't been updated
+        // recently. Fresh appraisals (< threshold) are still reliable.
         if (age > stalenessThreshold) {
           staleCount++;
 
           // Apply confidence decay
+          // WHY DECAY CONFIDENCE?
+          // Gradual reduction signals increasing uncertainty without
+          // removing the appraisal entirely. The agent still has some
+          // information, just less reliable.
           const previousConfidence = appraisal.confidence;
           const newConfidence = Math.max(0, previousConfidence - decayRate);
 
           if (newConfidence !== previousConfidence) {
             // Update the appraisal with decayed confidence
+            // WHY PUBLISH INSTEAD OF DIRECT UPDATE?
+            // Goes through normal validation and event emission. Maintains
+            // consistency with how appraisals are always updated.
             appraisalService.publish({
               ...appraisal,
               confidence: newConfidence,
-              ts: appraisal.ts, // Keep original timestamp to track true staleness
+              ts: appraisal.ts, // WHY KEEP ORIGINAL? Preserves true age for staleness tracking
             } as Appraisal<unknown>);
 
             decayedCount++;
@@ -155,7 +213,17 @@ export const appraisalRefreshWorker: TaskWorker = {
           }
 
           // If confidence is very low, request refresh from source
+          // WHY 0.3 THRESHOLD?
+          // Below 30% confidence, the appraisal is unreliable enough that
+          // we should ask the evaluator to re-assess. This balances:
+          // - Avoiding unnecessary work (don't refresh at 80% confidence)
+          // - Ensuring data quality (don't wait until 0% confidence)
+          // - Giving evaluators time to respond before data is useless
           if (newConfidence < 0.3) {
+            // WHY EMIT EVENT?
+            // Domain evaluators listen for this and can decide whether to
+            // re-evaluate. They might skip if they're busy or if the domain
+            // isn't critical right now.
             await runtime.emitEvent('appraisal:refresh_needed', {
               appraisalId: appraisal.id,
               source: appraisal.source,
