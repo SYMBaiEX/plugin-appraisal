@@ -165,7 +165,7 @@
  * ```
  */
 
-import { Service, type IAgentRuntime } from '@elizaos/core';
+import { Service, type EventPayload, type IAgentRuntime } from '@elizaos/core';
 import type { Appraisal, IAppraisalService } from '../types.ts';
 import { AppraisalEvents, APPRAISAL_SERVICE_TYPE } from '../constants.ts';
 
@@ -239,6 +239,17 @@ export class AppraisalService extends Service implements IAppraisalService {
    */
   constructor(runtime: IAgentRuntime) {
     super(runtime);
+  }
+
+  private emitCustomEvent(
+    event: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    return this.runtime.emitEvent(event, {
+      runtime: this.runtime,
+      source: 'appraisal',
+      ...payload,
+    } as EventPayload);
   }
 
   /**
@@ -435,9 +446,7 @@ export class AppraisalService extends Service implements IAppraisalService {
     // WHY INCLUDE previousAppraisal?
     // Enables change detection. Handlers can diff old vs new for logging.
 
-    this.runtime.emitEvent(AppraisalEvents.UPDATED, {
-      runtime: this.runtime,
-      source: 'appraisal',
+    void this.emitCustomEvent(AppraisalEvents.UPDATED, {
       agentId: this.runtime.agentId,
       appraisalId: appraisal.id,
       appraisal,
@@ -632,9 +641,7 @@ export class AppraisalService extends Service implements IAppraisalService {
     // Same rationale as UPDATED event: notification for debugging/monitoring.
     // The payload includes the cleared appraisal because it's gone from
     // the registry - this is the last chance to see it.
-    this.runtime.emitEvent(AppraisalEvents.CLEARED, {
-      runtime: this.runtime,
-      source: 'appraisal',
+    void this.emitCustomEvent(AppraisalEvents.CLEARED, {
       agentId: this.runtime.agentId,
       appraisalId: id,
       clearedAppraisal: existing,

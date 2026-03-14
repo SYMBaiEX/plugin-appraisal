@@ -113,7 +113,14 @@
  * - Payload is JSON (structured, parseable by LLM)
  */
 
-import type { IAgentRuntime, Memory, Provider, State } from '@elizaos/core';
+import type {
+  IAgentRuntime,
+  Memory,
+  Provider,
+  ProviderResult,
+  ProviderValue,
+  State,
+} from '@elizaos/core';
 import type { AppraisalService } from '../services/appraisal-service.ts';
 import type { Appraisal } from '../types.ts';
 import { APPRAISAL_PROVIDER_NAME, APPRAISAL_SERVICE_TYPE } from '../constants.ts';
@@ -306,7 +313,7 @@ export const appraisalProvider: Provider = {
         runtime: IAgentRuntime,
         _message: Memory,
         _state?: State
-    ): Promise<{ text: string; data: Record<string, unknown>; values: Record<string, unknown> }> => {
+    ): Promise<ProviderResult> => {
         // Get the appraisal service from runtime
         // WHY CAST?
         // getService returns Service | null. We know the type if it exists.
@@ -342,7 +349,7 @@ export const appraisalProvider: Provider = {
         // - appraisals: The full snapshot for plugins that need everything
         // - appraisalCount: Quick check "are there any?"
         // - appraisalIds: List domains without loading payloads
-        const data = {
+        const data: Record<string, ProviderValue> = {
             appraisals,
             appraisalCount: ids.length,
             appraisalIds: ids,
@@ -353,7 +360,7 @@ export const appraisalProvider: Provider = {
         // Values are for template strings: "{{appraisalCount}} appraisals".
         // They need to be primitive types (string, number, boolean).
         // Data can be complex objects for programmatic access.
-        const values = {
+        const values: Record<string, ProviderValue> = {
             appraisalCount: ids.length,
             hasAppraisals: ids.length > 0,
             appraisalIds: ids.join(', '), // String for template substitution

@@ -49,6 +49,7 @@
 
 import type {
   Action,
+  ActionResult,
   ActionExample,
   HandlerCallback,
   IAgentRuntime,
@@ -217,7 +218,7 @@ export const inspectSituationAction: Action = {
     _state?: State,
     _options?: Record<string, unknown>,
     callback?: HandlerCallback
-  ): Promise<void> => {
+  ): Promise<ActionResult> => {
     const sections: string[] = [];
 
     // =========================================================================
@@ -404,8 +405,15 @@ export const inspectSituationAction: Action = {
         action: 'INSPECT_SITUATION_RESULT',
       });
     }
+
+    return {
+      success: true,
+      text: output,
+      data: {
+        messageId: message.id,
+      },
+    };
   },
 };
 
 export default inspectSituationAction;
-

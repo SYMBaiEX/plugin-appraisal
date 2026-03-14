@@ -206,10 +206,15 @@ export const appraisalRefreshWorker: TaskWorker = {
 
             // Emit decay event
             await runtime.emitEvent('appraisal:confidence_decayed', {
+              runtime,
+              source: 'appraisal-refresh',
               appraisalId: appraisal.id,
               previousConfidence,
               newConfidence,
-            } as AppraisalConfidenceDecayedEvent);
+            } as AppraisalConfidenceDecayedEvent & {
+              runtime: IAgentRuntime;
+              source: string;
+            });
           }
 
           // If confidence is very low, request refresh from source
@@ -225,12 +230,16 @@ export const appraisalRefreshWorker: TaskWorker = {
             // re-evaluate. They might skip if they're busy or if the domain
             // isn't critical right now.
             await runtime.emitEvent('appraisal:refresh_needed', {
-              appraisalId: appraisal.id,
+              runtime,
               source: appraisal.source,
+              appraisalId: appraisal.id,
               age,
               currentConfidence: newConfidence,
               reason: 'stale',
-            } as AppraisalRefreshNeededEvent);
+            } as AppraisalRefreshNeededEvent & {
+              runtime: IAgentRuntime;
+              source: string;
+            });
           }
         }
       }
@@ -310,4 +319,3 @@ export async function ensureAppraisalRefreshTask(runtime: IAgentRuntime): Promis
 }
 
 export default appraisalRefreshWorker;
-

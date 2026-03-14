@@ -10,7 +10,14 @@
  * for developer inspection, not LLM context.
  */
 
-import type { IAgentRuntime, Memory, Provider, State } from '@elizaos/core';
+import type {
+  IAgentRuntime,
+  Memory,
+  Provider,
+  ProviderResult,
+  ProviderValue,
+  State,
+} from '@elizaos/core';
 import type { AppraisalService } from '../services/appraisal-service.ts';
 import type { Appraisal } from '../types.ts';
 import { APPRAISAL_SERVICE_TYPE } from '../constants.ts';
@@ -98,7 +105,7 @@ export const appraisalDebugProvider: Provider = {
     runtime: IAgentRuntime,
     _message: Memory,
     _state?: State
-  ): Promise<{ text: string; data: Record<string, unknown>; values: Record<string, unknown> }> => {
+  ): Promise<ProviderResult> => {
     const service = runtime.getService(APPRAISAL_SERVICE_TYPE) as AppraisalService | null;
 
     if (!service) {
@@ -160,17 +167,16 @@ export const appraisalDebugProvider: Provider = {
         appraisals,
         ids,
         timestamp: Date.now(),
-      },
+      } as Record<string, ProviderValue>,
       values: {
         appraisalDebugAvailable: true,
         appraisalCount: metrics.count,
         appraisalAvgConfidence: Math.round(metrics.avgConfidence * 100),
         appraisalStaleCount: metrics.staleCount,
         appraisalCriticalDomains: metrics.criticalDomains.join(','),
-      },
+      } as Record<string, ProviderValue>,
     };
   },
 };
 
 export default appraisalDebugProvider;
-
